@@ -7,7 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import Module from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -138,6 +138,16 @@ async function main(): Promise<void> {
       assert.equal(proxy(request(other)), undefined, other);
     }
     assert.equal(proxy(request('/donate'))?.headers.get('location'), 'https://gptwiki.net/en/donate');
+  });
+
+  await test('every link to the page loads a new document, or the policy never applies', () => {
+    const files = readdirSync(path.join(root, 'src'), { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.tsx'));
+    assert.ok(files.length > 20);
+    for (const file of files) {
+      const code = source(path.join('src', file));
+      assert.ok(!/(?:href=\{?|(?:push|replace)\()\s*["'`][^"'`]*\/donate\b/.test(code), `${file}: use DonateLink`);
+    }
+    assert.match(source('src/components/layout/DonateLink.tsx'), /<a /);
   });
 
   process.chdir(cwd);

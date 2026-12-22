@@ -191,6 +191,13 @@ with the live site every hour. Changing the wallet means changing both.
 6. Check from an allowed country that the right address is shown, and from a
    blocked one that the option is absent. Confirm that Cloudflare Bot Fight Mode
    does not challenge the workflow's address check.
+7. Open `/en/donate` with the browser console showing. There should be no
+   Content-Security-Policy errors, and a PayPal payment should still go through.
+   The policy also covers scripts that Cloudflare adds at the edge, which cannot
+   be tested locally.
+
+Never add a Cloudflare rule that caches `/donate` HTML. The page's security policy
+carries a one-time value, and a cached copy would reuse it.
 
 To switch it off, clear `ONCHAIN_DONATION_ADDRESS` **on Cloud Run only**. Leave the
 GitHub variable set: a published address can still receive money.

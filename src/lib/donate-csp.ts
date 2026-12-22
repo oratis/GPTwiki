@@ -12,6 +12,10 @@
  *           and the bot-detection script Cloudflare adds at the edge, which
  *           takes its nonce from this response header.
  *
+ * Keep the page fully static or fully dynamic. Regenerating it at run time
+ * (`revalidate`, `revalidatePath`) could change its scripts under the hashes and
+ * block them. And never cache its HTML at the edge: that would reuse the nonce.
+ *
  * What it does not do: injected HTML that merely shows another address needs no
  * script, and neither does one served by a compromised origin.
  */

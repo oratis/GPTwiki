@@ -1,8 +1,8 @@
 'use client';
 
 import { BookOpen, Heart } from 'lucide-react';
-import Link from '@/components/LocaleLink';
 import { useI18n } from '@/lib/i18n/context';
+import DonateLink from './DonateLink';
 import EmailSubscribe from './EmailSubscribe';
 
 export default function Footer() {
@@ -21,10 +21,10 @@ export default function Footer() {
               {t('footer.description')}
             </p>
             {/* The header link is hidden on phones, so this is their only way in. */}
-            <Link href="/donate" className="inline-flex w-fit items-center gap-1 py-1 text-sm font-medium text-pink-600 hover:text-pink-700">
+            <DonateLink className="inline-flex w-fit items-center gap-1 py-1 text-sm font-medium text-pink-600 hover:text-pink-700">
               <Heart className="h-3.5 w-3.5" />
               {t('header.donate')}
-            </Link>
+            </DonateLink>
           </div>
           <EmailSubscribe />
         </div>

@@ -1,6 +1,6 @@
 # Web3 / 加密货币支付接入方案
 
-> 调研日期：2026-12-22 · 代码基线：`235d37d` · 状态：**阶段 1 开发中，默认关闭；阶段 2、3 未开始**
+> 调研日期：2026-12-22 · 代码基线：`235d37d` · 状态：**阶段 1 代码已完成，默认关闭，未上线；阶段 2、3 未开始**
 > 相关文档：PayPal 现状见 [DEPLOY.md](./DEPLOY.md#paypal-donation-checks) · 商业化决策见 [project-review-2026-06.md](./project-review-2026-06.md) 附录 2 · 打点约束见 [analytics-plan-2026-08-21.md](./analytics-plan-2026-08-21.md)
 >
 > 行号对应上述基线，会漂移，以符号名为准。合规部分是事实整理，不是法律或税务意见。
@@ -182,8 +182,8 @@ ONCHAIN_BLOCKED_COUNTRIES=          # ISO 国家码，逗号分隔；留空 = �
 
 ### 3.6 改动清单
 
-- 新增：`src/lib/onchain/`、`src/app/api/onchain/{config,confirm}/route.ts`、`scripts/reconcile-onchain-donations.ts`、`scripts/check-onchain-address.ts`、`scripts/test-onchain.ts`、`.github/workflows/onchain-reconcile.yml`
-- 修改：`donate/page.tsx`（拆成两个付款组件）、`translations.ts`、`.env.example`、`README.md`、`DEPLOY.md`、`main_intro.md`
+- 新增：`src/lib/onchain/`、`src/app/api/onchain/{config,confirm}/route.ts`、`scripts/reconcile-onchain-donations.ts`、`scripts/check-onchain-address.ts`、`scripts/test-onchain.ts`、`.github/workflows/onchain-reconcile.yml`、`src/components/donate/`、`src/components/layout/DonateLink.tsx`、`src/lib/donate-csp.ts`
+- 修改：`donate/page.tsx`（拆成两个付款组件）、`src/proxy.ts`、`Header.tsx`、`Footer.tsx`、`translations.ts`、`.env.example`、`README.md`、`DEPLOY.md`、`main_intro.md`
 - 翻译：新文案要补齐 15 种语言。现有的 `donate.unavailable` 等 key 只有中英文，其余 13 种语言会显示英文，可一并补上。
 - 打点：`donation_completed` 增加 `provider`。**不发送地址和交易哈希**，与打点方案「不带 PayPal orderId / payer 信息」的约束一致。
 
@@ -261,7 +261,7 @@ x402 流程中，服务端要先写入 `payments`（含付款人和授权 nonce�
 | 风险 | 对策 |
 |---|---|
 | **收款地址被替换**（最严重，且不可追回） | 服务器上不存私钥。定时任务从公网读取 `/api/onchain/config`，与 GitHub 仓库变量中的地址比对，不一致立即报警。改地址需两处同时修改 |
-| 页面被注入脚本后改写地址 | 全站目前没有内容安全策略（CSP 只配置在 `/embed`）。上线前给 `/donate` 加 CSP |
+| 页面被注入脚本后改写地址 | `/donate` 有内容安全策略（`src/lib/donate-csp.ts`），未授权的脚本不执行。策略跟随整页加载，所以指向 `/donate` 的链接必须用 `DonateLink`。它拦不住只改文字的 HTML 注入，也不防 PayPal、Google、Cloudflare 自己的脚本出问题 |
 | 地址配置写错 | 开启前先转 1 USDC 并完整转出一次，证明私钥可用 |
 | 同一笔付款重复入账 | 唯一键 + `create()`（§3.2） |
 | 虚假退款请求 | **不自动退回 `from` 地址**：从交易所转出时，`from` 是交易所的热钱包，退回去用户收不到。人工核实后处理 |
