@@ -162,5 +162,45 @@ confirmations retry the same order, including after a page reload. The ledger
 stores the actual completed capture ID and amount. No real payment was captured
 during the 2026-11-14 investigation.
 
-A donation path that does not depend on this merchant account (USDC on Base) is
-proposed in [web3-payments-plan.md](./web3-payments-plan.md). It is not implemented.
+## USDC donations on Base
+
+Independent of the PayPal account above, and off until configured. Design and
+reasoning: [web3-payments-plan.md](./web3-payments-plan.md).
+
+**The same address is set in two places.** Cloud Run shows it to donors. GitHub
+keeps its own copy, which `onchain-reconcile` uses for bookkeeping and compares
+with the live site every hour. Changing the wallet means changing both.
+
+1. Create the wallet, then send 1 USDC on Base to it **and back out**. That is the
+   only proof that the address is right and the key works.
+2. Get an RPC URL with an API key. It must serve `eth_getLogs` and `eth_call` at
+   the finalized block, which is about 20 minutes old.
+3. Set the GitHub side and check it with a dry run. The dry run reports the
+   address check as "switched off", which is correct at this point.
+
+   ```bash
+   gh variable set ONCHAIN_DONATION_ADDRESS --repo oratis/GPTwiki --body "0x…"
+   gh secret set ONCHAIN_RPC_URL --repo oratis/GPTwiki
+   gh workflow run onchain-reconcile.yml --repo oratis/GPTwiki
+   ```
+
+4. Run it once more with `apply` ticked. This stores the starting balance, so the
+   test transfer from step 1 is recorded as a donation; delete that row by hand.
+5. Set `ONCHAIN_DONATION_ADDRESS` and `ONCHAIN_RPC_URL` on Cloud Run. The option
+   appears on `/donate` without a rebuild.
+6. Check from an allowed country that the right address is shown, and from a
+   blocked one that the option is absent. Confirm that Cloudflare Bot Fight Mode
+   does not challenge the workflow's address check.
+
+To switch it off, clear `ONCHAIN_DONATION_ADDRESS` **on Cloud Run only**. Leave the
+GitHub variable set: a published address can still receive money.
+
+When `onchain-reconcile` fails:
+
+| Message | What to do |
+|---|---|
+| `THE SITE IS SHOWING A DIFFERENT DONATION ADDRESS` | Clear the address on Cloud Run at once, then find out who changed it |
+| `Could not verify the address` | The site was down or Cloudflare blocked the check. Unverified, not safe |
+| `Balance mismatch` | The RPC dropped logs. The next run rescans; if it repeats, change provider |
+| `needs compliance review` | The sender is on the OFAC list. Do not move or refund the funds; get legal advice |
+| `is not in finalized blocks` | A donor was thanked for a payment that later disappeared. Check the hash on a block explorer |

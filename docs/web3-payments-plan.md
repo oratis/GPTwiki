@@ -1,6 +1,6 @@
 # Web3 / 加密货币支付接入方案
 
-> 调研日期：2026-12-22 · 代码基线：`235d37d` · 状态：**方案，未实施**
+> 调研日期：2026-12-22 · 代码基线：`235d37d` · 状态：**阶段 1 开发中，默认关闭；阶段 2、3 未开始**
 > 相关文档：PayPal 现状见 [DEPLOY.md](./DEPLOY.md#paypal-donation-checks) · 商业化决策见 [project-review-2026-06.md](./project-review-2026-06.md) 附录 2 · 打点约束见 [analytics-plan-2026-08-21.md](./analytics-plan-2026-08-21.md)
 >
 > 行号对应上述基线，会漂移，以符号名为准。合规部分是事实整理，不是法律或税务意见。
@@ -88,12 +88,12 @@ ethereum:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913@8453/transfer?address=<收�
 | 接口 / 任务 | 作用 |
 |---|---|
 | `GET /api/onchain/config` | 返回网络、合约、收款地址。未配置或地区受限时返回 503，与 `/api/paypal/config` 行为一致，`no-store` |
-| `POST /api/onchain/confirm` | 入参只有 `txHash`。查交易收据、解析、落库后返回。交易未上链返回 202，前端稍后重试 |
+| `POST /api/onchain/confirm` | 入参只有 `txHash`。查交易收据、解析、落库后返回。交易未上链返回 202，前端稍后重试。交易哈希是公开的，这个接口不能用来发放任何有价值的东西 |
 | `scripts/reconcile-onchain-donations.ts` + 每小时 workflow | 按区块游标扫描转入记录，补记漏单，并把 `included` 升级为 `finalized` |
 
 RPC 用原生 `fetch` 调 JSON-RPC 即可，与 `src/lib/paypal/server.ts` 的写法一致，**阶段 1 不需要新增 viem 等依赖**。CI 会对生产依赖跑 `npm audit --audit-level=high`，少一棵依赖树就少一类构建失败。
 
-核心校验函数如下。已用 Base 主网 12 笔真实转账验证，失败交易、假币合约、他人收款三种情况都会被拒绝：
+核心校验逻辑如下，完整实现在 `src/lib/onchain/transfers.ts`（另外排除了零金额转账和被重组的日志）。已用 Base 主网 12 笔真实转账验证，失败交易、假币合约、他人收款三种情况都会被拒绝：
 
 ```ts
 const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
@@ -133,6 +133,8 @@ export function creditsTo(receipt: Receipt, token: string, recipient: string) {
   amount: string, currency: 'USDC',
   status: 'included' | 'finalized',
   createdAt: number, finalizedAt?: number,
+  blockTime?: number,        // 链上时间，定稿时写入，用于税务计价
+  sanctioned?: boolean,      // 定稿时写入，见 §6
 }
 ```
 
@@ -156,7 +158,9 @@ export function creditsTo(receipt: Receipt, token: string, recipient: string) {
 | 不同节点单次查询上限差别很大：有的 50 或 100 个区块，有的 2,000 个以上 | 页大小可配置，报错时减半重试 |
 | 某节点查询约 1 秒前的区块时返回 0 条且不报错（原因未确认）；查 2 分钟前的区块时，4 个节点结果一致 | **只扫到 `finalized`**，不追最新区块 |
 
-游标存 `meta/onchainCursor`，一页全部写入成功后才前移。每次运行再用 `balanceOf` 做一次核对：**余额变化应等于转入减转出**，不相等就让任务失败报警。这样即使节点静默漏返回也能发现。
+游标存 `meta/onchainCursor_{chainId}_{地址}`，换钱包会自动重新开始。每 50,000 个区块为一段，用 `balanceOf` 核对：**余额变化应等于转入减转出**，不相等就报错，且游标不前移，下次重扫这一段。这样即使节点静默漏返回也能发现。因此 RPC 必须能查约 20 分钟前的历史余额。
+
+首次运行默认回看 24 小时。如果那之前钱包已有余额，会给出警告而不是静默忽略。已确认的记录若在定稿区块里找不到，只报警，不自动修改。
 
 ### 3.5 配置
 
@@ -166,7 +170,7 @@ ONCHAIN_NETWORK=base                # 或 base-sepolia
 ONCHAIN_DONATION_ADDRESS=
 ONCHAIN_RPC_URL=
 ONCHAIN_RPC_URL_FALLBACK=
-ONCHAIN_BLOCKED_COUNTRIES=          # ISO 国家码，逗号分隔，见 §6
+ONCHAIN_BLOCKED_COUNTRIES=          # ISO 国家码，逗号分隔；留空 = 默认名单 CN,CU,IR,KP；none = 不限制
 ```
 
 收款地址**不能写死在仓库里**：这是 MIT 开源项目，写死会让所有 fork 的捐赠流向本站。`platform-owner.ts` 对同类问题已经采用「无默认值」的做法。
@@ -178,7 +182,7 @@ ONCHAIN_BLOCKED_COUNTRIES=          # ISO 国家码，逗号分隔，见 §6
 
 ### 3.6 改动清单
 
-- 新增：`src/lib/onchain/{config,rpc,transfers}.ts`、`src/app/api/onchain/{config,confirm}/route.ts`、`scripts/reconcile-onchain-donations.ts`、`scripts/test-onchain.ts`、`.github/workflows/onchain-reconcile.yml`
+- 新增：`src/lib/onchain/`、`src/app/api/onchain/{config,confirm}/route.ts`、`scripts/reconcile-onchain-donations.ts`、`scripts/check-onchain-address.ts`、`scripts/test-onchain.ts`、`.github/workflows/onchain-reconcile.yml`
 - 修改：`donate/page.tsx`（拆成两个付款组件）、`translations.ts`、`.env.example`、`README.md`、`DEPLOY.md`、`main_intro.md`
 - 翻译：新文案要补齐 15 种语言。现有的 `donate.unavailable` 等 key 只有中英文，其余 13 种语言会显示英文，可一并补上。
 - 打点：`donation_completed` 增加 `provider`。**不发送地址和交易哈希**，与打点方案「不带 PayPal orderId / payer 信息」的约束一致。
@@ -243,12 +247,12 @@ x402 流程中，服务端要先写入 `payments`（含付款人和授权 nonce�
 | 事项 | 已核实的事实 | 对本项目的含义 |
 |---|---|---|
 | **中国大陆** | 银发〔2026〕42号（2026-02-06 施行，同时废止 2021 年 237 号文）规定：「境外单位和个人不得以任何形式非法向境内主体提供虚拟货币相关服务」✅ | 本站有中文版。单纯接受捐赠是否属于「相关服务」需要律师判断；**在得到结论前，默认对大陆访客隐藏加密支付**。如果运营者本人在境内，风险更高，应先咨询再动工 |
-| **美国制裁** | OFAC：虚拟货币交易的合规义务与法币相同 ✅ | 链上直收无法拒收。对账任务应加入制裁名单地址筛查，命中后冻结不动并咨询律师，**不要自行退回** |
+| **美国制裁** | OFAC：虚拟货币交易的合规义务与法币相同 ✅ | 链上直收无法拒收。对账任务用 OFAC 官方 SDN 名单筛查付款地址（2026-12-18 版含 127 个 EVM 地址），命中后标记并报警。此时冻结不动并咨询律师，**不要自行退回**。筛查只认名单上的地址，不追踪资金来源 |
 | **美国税务** | IRS：稳定币属于数字资产；作为付款收到时按当时的美元公允价值计收入 ✅ | 台账已含金额和时间。除非主体是合格慈善组织，页面**不能写「可抵税」** |
 | **欧盟 MiCA** | 服务商过渡期最晚到 2026-07-01，已结束 ✅ | 只收款不代客兑换或托管，一般不是服务商，仍需确认 |
 | **美国 GENIUS 法案** | 2025-07-18 签署，最迟 2027-01-18 生效 ✅ | 针对发行方和数字资产服务商；已读部分未见针对普通商户的条款（全文未逐字读完） |
 
-**地区限制按 IP 国家判断，不按界面语言。** 使用 Cloudflare 的 `CF-IPCountry` 请求头；请求头缺失时按受限处理。中文用户不等于大陆用户，反过来也一样。
+**地区限制按 IP 国家判断，不按界面语言。** 使用 Cloudflare 的 `CF-IPCountry` 请求头；请求头缺失、国家未知（`XX`）或 Tor（`T1`）都按受限处理。国家码无法表示克里米亚等地区级制裁，需要时另加规则。中文用户不等于大陆用户，反过来也一样。
 
 ---
 
