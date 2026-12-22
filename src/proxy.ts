@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { supportedLocales, defaultLocale, matchLocale } from '@/lib/i18n/server';
+import { donateLocale, withDonateCsp } from '@/lib/donate-csp';
 
 // Paths that must never be rewritten with a locale prefix.
 // API routes, Next.js internals, static assets, SEO files, auth callbacks.
@@ -86,7 +87,10 @@ export function proxy(request: NextRequest) {
   }
 
   if (shouldBypass(pathname)) return;
-  if (pathHasLocale(pathname)) return;
+  if (pathHasLocale(pathname)) {
+    const donate = donateLocale(pathname);
+    return donate ? withDonateCsp(request, donate) : undefined;
+  }
 
   // Determine best locale: saved cookie first, then Accept-Language, then default.
   const cookieLocale = request.cookies.get('NEXT_LOCALE')?.value;
