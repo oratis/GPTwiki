@@ -66,8 +66,8 @@ export function onchainConfig(env: NodeJS.ProcessEnv = process.env): OnchainConf
 
   if (network !== 'base' && network !== 'base-sepolia') throw new OnchainError('ONCHAIN_UNAVAILABLE');
   const chain = NETWORKS[network];
-  // Pasting the token contract into the address field is an easy mistake, and
-  // USDC sent to its own contract cannot be recovered. Same for the zero address.
+  // Pasting the token contract into the address field is an easy mistake. USDC
+  // refuses transfers to its own contract, so every donation would fail.
   if (!ADDRESS.test(recipient) || /^0x0{40}$/.test(recipient) ||
       recipient.toLowerCase() === chain.tokenAddress.toLowerCase()) {
     throw new OnchainError('ONCHAIN_UNAVAILABLE');
