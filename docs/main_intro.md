@@ -183,6 +183,8 @@ GPTwiki/
 | POST   | `/api/paypal/create-order`  | Create payment order |
 | POST   | `/api/paypal/capture-order` | Capture payment      |
 
+Planned: USDC and other crypto payment rails, see [web3-payments-plan.md](./web3-payments-plan.md) (not implemented).
+
 ### Admin
 
 | Method | Route                 | Description                           |

@@ -161,3 +161,6 @@ money. Captures use an order-specific idempotency key; pending or interrupted
 confirmations retry the same order, including after a page reload. The ledger
 stores the actual completed capture ID and amount. No real payment was captured
 during the 2026-11-14 investigation.
+
+A donation path that does not depend on this merchant account (USDC on Base) is
+proposed in [web3-payments-plan.md](./web3-payments-plan.md). It is not implemented.
