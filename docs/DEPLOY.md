@@ -154,8 +154,14 @@ the restriction with PayPal support, as described in the
 The updated endpoint preserves the upstream error code and debug ID so the UI
 can explain unavailability and support can trace the failed request.
 
-After the account is restored, verify creation, buyer approval, capture, and the
-`donations/{orderId}` ledger in sandbox before a merchant-approved live check.
+PayPal reports this restriction only when someone tries to pay, so the page keeps
+offering PayPal first. While the account stays restricted, clear
+`PAYPAL_CLIENT_SECRET` on Cloud Run: visitors then see at once that PayPal is
+unavailable, and start on USDC if that is switched on.
+
+After the account is restored, set the secret again and verify creation, buyer
+approval, capture, and the `donations/{orderId}` ledger in sandbox before a
+merchant-approved live check.
 A successful OAuth response alone does not prove that the merchant can receive
 money. Captures use an order-specific idempotency key; pending or interrupted
 confirmations retry the same order, including after a page reload. The ledger

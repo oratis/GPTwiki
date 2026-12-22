@@ -59,6 +59,19 @@ export function usePayPalDonation(amount: string, onPaid: () => void) {
     ) => Promise<void>;
   } | null>(null);
 
+  /** Show why a payment failed, and stop offering PayPal if no payment can work. */
+  function reportFailure(code: string) {
+    const key = paymentErrorKey(code);
+    setError(t(key));
+    if (key !== 'donate.unavailable') return;
+    // PayPal loads normally for a restricted account and only refuses the order,
+    // so this is the first moment the page can know.
+    setSdkReady(false);
+    setSdkFailed(true);
+    busyRef.current = false;
+    setProcessing(false);
+  }
+
   async function captureOrder(orderId: string) {
     setPendingOrder(orderId);
     rememberPayment(orderId);
@@ -77,7 +90,7 @@ export function usePayPalDonation(amount: string, onPaid: () => void) {
       setPendingOrder(null);
       rememberPayment(null);
     } catch (error) {
-      setError(t(paymentErrorKey((error as Error).message)));
+      reportFailure((error as Error).message);
     } finally {
       busyRef.current = false;
       setProcessing(false);
@@ -111,7 +124,8 @@ export function usePayPalDonation(amount: string, onPaid: () => void) {
           onApprove: async ({ orderId }) => { if (!cancelled) await captureRef.current(orderId); },
           onCancel: () => { if (!cancelled) { busyRef.current = false; setProcessing(false); } },
           onError: () => {
-            if (!cancelled) { setError(t('donate.error')); busyRef.current = false; setProcessing(false); }
+            // The SDK also reports a refused order here, without the reason.
+            if (!cancelled) { setError((shown) => shown || t('donate.error')); busyRef.current = false; setProcessing(false); }
           },
         });
         if (!cancelled) { sessionRef.current = paymentSession; setSdkReady(true); }
@@ -151,10 +165,10 @@ export function usePayPalDonation(amount: string, onPaid: () => void) {
         return { orderId: data.id as string };
       });
       // Attach a rejection handler immediately even if SDK.start fails synchronously.
-      void orderPromise.catch((error: Error) => setError(t(paymentErrorKey(error.message))));
+      void orderPromise.catch((error: Error) => reportFailure(error.message));
       await sessionRef.current.start({ presentationMode: 'auto' }, orderPromise);
     } catch (error) {
-      setError(t(paymentErrorKey((error as Error).message)));
+      reportFailure((error as Error).message);
       busyRef.current = false;
       setProcessing(false);
     }

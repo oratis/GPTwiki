@@ -149,7 +149,12 @@ export default function DonatePage() {
           </div>
 
           {method === 'usdc' && usdc ? (
-            <UsdcDonation config={usdc} amount={activeAmount} onReceived={setThanks} />
+            <>
+              {!chosen && paypal.error && (
+                <p role="status" className="mb-4 rounded-lg bg-gray-100 px-4 py-3 text-sm text-gray-700">{paypal.error}</p>
+              )}
+              <UsdcDonation config={usdc} amount={activeAmount} onReceived={setThanks} />
+            </>
           ) : (
             <PayPalDonation paypal={paypal} amount={activeAmount} />
           )}
