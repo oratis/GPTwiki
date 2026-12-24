@@ -175,26 +175,58 @@ reasoning: [web3-payments-plan.md](./web3-payments-plan.md).
 
 **The same address is set in two places.** Cloud Run shows it to donors. GitHub
 keeps its own copy, which `onchain-reconcile` uses for bookkeeping and compares
-with the live site every hour. Changing the wallet means changing both.
+with the live site every hour.
 
-1. Create the wallet, then send 1 USDC on Base to it **and back out**. That is the
-   only proof that the address is right and the key works.
-2. Get an RPC URL with an API key. It must serve `eth_getLogs` and `eth_call` at
-   the finalized block, which is about 20 minutes old.
-3. Set the GitHub side and check it with a dry run. The dry run reports the
-   address check as "switched off", which is correct at this point.
+Deploy the app before starting. Until then the site has no such endpoint, and the
+address check fails instead of reporting "switched off".
+
+1. Choose the wallet.
+   - Use one whose recovery phrase you hold, **not an exchange deposit address**. An
+     exchange credits only the networks it lists for that address, so USDC sent on
+     Base can be lost.
+   - Use it for nothing else. Every USDC transfer it receives on Base is recorded as
+     a donation, including your own.
+   - The address must start with `0x`. OKX may show an X Layer address as `XKO…`;
+     replace `XKO` with `0x`.
+   - Send 1 USDC on Base to it **and back out**. That is the only proof that the
+     address is right and the key works.
+2. Get an RPC URL. It must serve `eth_getLogs` over about 2,000 blocks and
+   `eth_call` at least 24 hours back (longer after an outage). With a limit of 10
+   blocks per query, which some free plans have, the job cannot finish.
+   If the provider has a quota, use separate keys for Cloud Run and GitHub, so that
+   traffic on the site cannot stop the bookkeeping.
+
+   Two public endpoints work as a pair without a key, checked in December 2026 and
+   with no guarantees: `https://base-rpc.publicnode.com` serves the logs but refuses
+   to look up a transaction it does not have, and `https://mainnet.base.org` does the
+   reverse. On GitHub put the first in `ONCHAIN_RPC_URL` and the second in
+   `ONCHAIN_RPC_URL_FALLBACK`; on Cloud Run swap them.
+3. Set the GitHub side and check it with a dry run. Do this just after minute 23 of
+   the hour: from the next minute 23 on, the scheduled run writes. The dry run
+   reports the address check as "switched off", which is correct at this point.
 
    ```bash
-   gh variable set ONCHAIN_DONATION_ADDRESS --repo oratis/GPTwiki --body "0x…"
    gh secret set ONCHAIN_RPC_URL --repo oratis/GPTwiki
+   gh secret set ONCHAIN_RPC_URL_FALLBACK --repo oratis/GPTwiki   # optional
+   gh variable set ONCHAIN_DONATION_ADDRESS --repo oratis/GPTwiki --body "0x…"
    gh workflow run onchain-reconcile.yml --repo oratis/GPTwiki
    ```
 
-4. Run it once more with `apply` ticked. This stores the starting balance, so the
-   test transfer from step 1 is recorded as a donation; delete that row by hand.
+4. Run it once more with `apply` ticked. This stores the starting balance and records
+   the test transfer from step 1 as a donation. Set that row's `status` to `excluded`
+   by hand. Do not delete it: anyone who submits its hash would bring it back.
 5. Set `ONCHAIN_DONATION_ADDRESS` and `ONCHAIN_RPC_URL` on Cloud Run. The option
-   appears on `/donate` without a rebuild.
-6. Check from an allowed country that the right address is shown, and from a
+   appears on `/donate` without a rebuild. `ONCHAIN_BLOCKED_COUNTRIES` is best left
+   unset; it contains commas, which `gcloud --update-env-vars` also uses to separate
+   variables, and a list it cannot read hides the option everywhere.
+6. Tell the hourly check that USDC is now supposed to be on. From then on it also
+   fails when the option disappears.
+
+   ```bash
+   gh variable set ONCHAIN_SITE_LIVE --repo oratis/GPTwiki --body true
+   ```
+
+   Then check from an allowed country that the right address is shown, and from a
    blocked one that the option is absent. Confirm that Cloudflare Bot Fight Mode
    does not challenge the workflow's address check.
 7. Open `/en/donate` with the browser console showing. There should be no
@@ -205,14 +237,22 @@ with the live site every hour. Changing the wallet means changing both.
 Never add a Cloudflare rule that caches `/donate` HTML. The page's security policy
 carries a one-time value, and a cached copy would reuse it.
 
-To switch it off, clear `ONCHAIN_DONATION_ADDRESS` **on Cloud Run only**. Leave the
-GitHub variable set: a published address can still receive money.
+To switch it off, clear `ONCHAIN_DONATION_ADDRESS` **on Cloud Run only** and delete
+the GitHub variable `ONCHAIN_SITE_LIVE`. Leave the GitHub address set: a published
+address can still receive money.
+
+To change the wallet, change Cloud Run first. The address check fails until GitHub
+matches, which is expected. Wait at least 30 minutes, let one more hourly run
+finish its Reconcile step, and only then change the GitHub variable. The job follows
+one address at a time, so check the old wallet yourself from then on.
 
 When `onchain-reconcile` fails:
 
 | Message | What to do |
 |---|---|
 | `THE SITE IS SHOWING A DIFFERENT DONATION ADDRESS` | Clear the address on Cloud Run at once, then find out who changed it |
+| `should be offering USDC but says it is unavailable` | The address or RPC URL was cleared, or the blocked countries now include the US, where GitHub runs. Find out who changed it |
+| `The site is taking donations on …` | Cloud Run has the wrong `ONCHAIN_NETWORK`. Clear the address there, then correct it |
 | `Could not verify the address` | The site was down or Cloudflare blocked the check. Unverified, not safe |
 | `Balance mismatch` | The RPC dropped logs. The next run rescans; if it repeats, change provider |
 | `needs compliance review` | The sender is on the OFAC list. Do not move or refund the funds; get legal advice |

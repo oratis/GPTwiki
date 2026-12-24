@@ -84,7 +84,9 @@ export function donateCsp({ nonce, hashes = [], gaId, dev = false }: PolicyInput
     // Current Chrome styles the overlay without it; browsers lacking
     // adoptedStyleSheets (Safari before 16.4) fall back to <style> elements.
     'style-src': ["'self'", "'unsafe-inline'"],
-    'img-src': ["'self'", 'data:', ...paypal, ...ga],
+    // Any host, because the policy stays with the document when the visitor moves
+    // on, and articles and chat answers show images from anywhere.
+    'img-src': ["'self'", 'data:', 'https:'],
     'connect-src': ["'self'", ...paypal, ...ga, ...(gaId ? ['https://*.google.com'] : []), 'https://cloudflareinsights.com'],
     'frame-src': paypal,
     'object-src': ["'none'"],
@@ -99,20 +101,20 @@ const builtHashes = new Map<string, string[]>();
 
 /** Hashes for the prerendered page, read once per locale. None if it was not prerendered. */
 function prerenderedHashes(locale: string): string[] {
-  let hashes = builtHashes.get(locale);
-  if (!hashes) {
-    try {
-      const file = path.join(/* turbopackIgnore: true */ process.cwd(), '.next/server/app', locale, 'donate.html');
-      hashes = inlineScriptHashes(readFileSync(file, 'utf8'));
-    } catch {
-      // Right if the page is now rendered per request. If it is still static,
-      // its scripts are blocked and donating stops, so leave a trace.
-      console.warn(`[csp] no prerendered /${locale}/donate; relying on the nonce alone`);
-      hashes = [];
-    }
+  const known = builtHashes.get(locale);
+  if (known) return known;
+  try {
+    const file = path.join(/* turbopackIgnore: true */ process.cwd(), '.next/server/app', locale, 'donate.html');
+    const hashes = inlineScriptHashes(readFileSync(file, 'utf8'));
     builtHashes.set(locale, hashes);
+    return hashes;
+  } catch {
+    // Right if the page is now rendered per request. If it is still static, its
+    // scripts are blocked and donating stops, so leave a trace. Not remembered:
+    // one failed read must not break the page until the next restart.
+    console.warn(`[csp] no prerendered /${locale}/donate; relying on the nonce alone`);
+    return [];
   }
-  return hashes;
 }
 
 export function withDonateCsp(request: NextRequest, locale: string): NextResponse {

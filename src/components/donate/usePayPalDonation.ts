@@ -62,7 +62,9 @@ export function usePayPalDonation(amount: string, onPaid: () => void) {
   /** Show why a payment failed, and stop offering PayPal if no payment can work. */
   function reportFailure(code: string) {
     const key = paymentErrorKey(code);
-    setError(t(key));
+    // The SDK can follow a refused order with an error of its own, which must not
+    // replace the reason already shown.
+    setError((shown) => (key === 'donate.error' && shown) || t(key));
     if (key !== 'donate.unavailable') return;
     // PayPal loads normally for a restricted account and only refuses the order,
     // so this is the first moment the page can know.

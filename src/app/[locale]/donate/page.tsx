@@ -22,6 +22,13 @@ export default function DonatePage() {
   const activeAmount = customAmount || amount;
   const paypal = usePayPalDonation(activeAmount, () => setThanks({}));
 
+  // The security policy came with the document. Going back to this page after a
+  // reload elsewhere can show it inside a document that never had the policy.
+  useEffect(() => {
+    const [loaded] = performance.getEntriesByType('navigation');
+    if (loaded && !/\/donate\/?$/.test(new URL(loaded.name).pathname)) window.location.reload();
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
     void fetchOnchainConfig(controller.signal).then((config) => {

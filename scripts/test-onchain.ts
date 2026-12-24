@@ -157,6 +157,8 @@ async function main(): Promise<void> {
     assert.equal(allowed('CN', { ONCHAIN_BLOCKED_COUNTRIES: '' }), false, 'blank keeps the default list');
     assert.equal(allowed('FR', { ONCHAIN_BLOCKED_COUNTRIES: 'fr, de' }), false);
     assert.equal(allowed('CN', { ONCHAIN_BLOCKED_COUNTRIES: 'none' }), true);
+    assert.equal(allowed('US', { ONCHAIN_BLOCKED_COUNTRIES: 'CN,' }), true, 'trailing comma');
+    for (const typo of ['CN;IR', 'CN CU IR KP', 'China,Iran', ',']) assert.equal(allowed('CN', { ONCHAIN_BLOCKED_COUNTRIES: typo }), false, typo);
     assert.equal(allowed(null, { NODE_ENV: 'development' }), true);
   });
 
@@ -168,6 +170,7 @@ async function main(): Promise<void> {
     assert.equal(read(receipt([log({ to: OTHER })])), 0, 'someone else');
     assert.equal(read(receipt([log({ amount: BigInt(0) })])), 0, 'zero-value poisoning');
     assert.equal(read(receipt([log({ removed: true })])), 0, 'reorged out');
+    assert.equal(read(receipt([log({ from: ME })])), 0, 'wallet to itself');
   });
 
   await test('two transfers in one transaction are two ledger rows', () => {
@@ -198,6 +201,7 @@ async function main(): Promise<void> {
     assert.equal(docs.size, 1);
     assert.equal(docs.get(donation.id)?.amount, '10.00');
     assert.equal(docs.get(donation.id)?.provider, 'usdc-base');
+    assert.equal(docs.get(donation.id)?.chainId, 8453);
   });
 
   await test('RPC falls back to the second URL and never logs the first one', async () => {
@@ -247,6 +251,19 @@ async function main(): Promise<void> {
     assert.deepEqual(await post(good, receipt([log({ to: OTHER })])), [422, 'TRANSFER_NOT_FOUND']);
     assert.deepEqual(await post(good, new Error('down')), [502, 'RPC_UNAVAILABLE']);
     assert.deepEqual(await post(good, null, 'CN'), [503, 'ONCHAIN_UNAVAILABLE']);
+  });
+
+  await test('confirm route: inventing a new client id for every request does not lift the limit', async () => {
+    const statuses = await withRuntime(ENV, null, async () => {
+      const seen: number[] = [];
+      for (let i = 0; i < 200; i++) {
+        seen.push((await confirm(new NextRequest('http://localhost/api/onchain/confirm', {
+          method: 'POST', body: JSON.stringify({ txHash: HASH }), headers: { 'cf-ipcountry': 'US', 'cf-connecting-ip': `10.1.0.${i}` },
+        }))).status);
+      }
+      return seen;
+    });
+    assert.ok(statuses[0] === 202 && statuses.at(-1) === 429);
   });
 
   await test('reconcile records an unreported donation once, however often it runs', async () => {
@@ -332,6 +349,27 @@ async function main(): Promise<void> {
     const report = await reconcile(CONFIG, rpc, store, { ...OPTIONS, isSanctioned: async (a) => a === DONOR });
     assert.deepEqual(report.sanctioned, [`eip155-8453_${HASH}_0`]);
     assert.equal(state.rows.get(report.sanctioned[0])?.sanctioned, true);
+  });
+
+  await test('a sanctions alert is raised even when the same run fails later', async () => {
+    const donation = log({ blockNumber: toHex(150) });
+    const chain = fakeChain([donation], { finalized: 300 });
+    const { store, state } = fakeStore({ block: 100, balance: '0' }, [{ id: 'eip155-8453_0x01_0', txHash: '0x01', blockNumber: 120 }]);
+    const flaky = (async (method: string, params: unknown[]) => {
+      if (method === 'eth_getTransactionReceipt') throw new Error('down');
+      return chain.rpc(method, params);
+    }) as RpcCall;
+    const alerts: string[] = [];
+    await assert.rejects(reconcile(CONFIG, flaky, store, { ...OPTIONS, isSanctioned: async () => true, onSanctioned: (id) => alerts.push(id) }), /down/);
+    assert.equal(state.cursor?.block, 300, 'the next run will not see this block again');
+    assert.deepEqual(alerts, [`eip155-8453_${HASH}_0`]);
+  });
+
+  await test('many transfers in one block cost one block lookup', async () => {
+    const { rpc, calls } = fakeChain([0, 1, 2, 3].map((i) => log({ blockNumber: toHex(150), logIndex: toHex(i) })), { finalized: 200 });
+    const { store } = fakeStore({ block: 100, balance: '0' });
+    assert.equal((await reconcile(CONFIG, rpc, store, OPTIONS)).recorded, 4);
+    assert.equal(calls.filter((c) => c.method === 'eth_getBlockByNumber' && c.params[0] !== 'finalized').length, 1);
   });
 
   await test('OFAC parsing finds addresses in either file and across the cut between them', () => {

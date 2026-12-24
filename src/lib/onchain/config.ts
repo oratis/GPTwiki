@@ -107,7 +107,9 @@ export function onchainAllowedFor(headers: Headers, env: NodeJS.ProcessEnv = pro
   // Blank means the default list, not an empty one: `.env.example` ships it
   // blank, and that must not switch the restriction off. `none` does.
   if (raw?.toLowerCase() === 'none') return true;
-  const blocked = raw ? raw.split(',').map((code) => code.trim().toUpperCase()) : DEFAULT_BLOCKED;
+  const blocked = raw ? raw.split(',').map((code) => code.trim().toUpperCase()).filter(Boolean) : DEFAULT_BLOCKED;
+  // `CN;IR` or `China` would match no one and quietly lift the restriction.
+  if (blocked.length === 0 || !blocked.every((code) => /^[A-Z]{2}$/.test(code))) return false;
   return !blocked.includes(country);
 }
 

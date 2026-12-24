@@ -87,6 +87,10 @@ async function main(): Promise<void> {
     pageSize: numArg('page-size') ?? 2_000,
     segmentSize: 50_000,
     isSanctioned: createSanctionsCheck(),
+    onSanctioned: (id) => {
+      console.error(`::error::${id} needs compliance review. Do not move or refund it; see docs/web3-payments-plan.md §6.`);
+      process.exitCode = 1;
+    },
   });
 
   console.log(`  blocks ${report.scannedFrom}-${report.scannedTo}: ${report.recorded} new, ${report.finalized} finalized`);
@@ -99,10 +103,7 @@ async function main(): Promise<void> {
   for (const id of report.missing) {
     console.error(`::error::${id} was confirmed earlier but is not in finalized blocks. Check it by hand.`);
   }
-  for (const id of report.sanctioned) {
-    console.error(`::error::${id} needs compliance review. Do not move or refund it; see docs/web3-payments-plan.md §6.`);
-  }
-  if (report.missing.length || report.sanctioned.length) process.exitCode = 1;
+  if (report.missing.length) process.exitCode = 1;
 }
 
 main().catch((error) => {

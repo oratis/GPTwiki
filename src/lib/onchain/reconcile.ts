@@ -44,6 +44,11 @@ export interface ReconcileOptions {
   segmentSize: number;
   /** Returns true for a sanctioned sender. Only called when there is something to check. */
   isSanctioned: (address: string) => Promise<boolean>;
+  /**
+   * Called the moment a sanctioned sender is found. The report is lost when a later
+   * step fails, and the next run starts past that block, so it cannot be the only alert.
+   */
+  onSanctioned?: (id: string) => void;
 }
 
 export interface ReconcileReport {
@@ -124,7 +129,18 @@ export async function reconcile(
     recorded: 0, finalized: 0, sanctioned: [], missing: [], unexplainedStartingBalance,
   };
 
-  const flag = (id: string) => { if (!report.sanctioned.includes(id)) report.sanctioned.push(id); };
+  const flag = (id: string) => {
+    if (report.sanctioned.includes(id)) return;
+    report.sanctioned.push(id);
+    options.onSanctioned?.(id);
+  };
+  // One lookup per block, however many tiny transfers someone packs into it.
+  const times = new Map<number, number>();
+  const timeOf = async (block: number) => {
+    const time = times.get(block) ?? await blockTime(rpc, block);
+    times.set(block, time);
+    return time;
+  };
 
   const recipientTopic = `0x${padAddress(config.recipient)}`;
   while (cursor.block < finalized) {
@@ -138,7 +154,7 @@ export async function reconcile(
     for (const donation of donations) {
       const sanctioned = await options.isSanctioned(donation.from);
       if (sanctioned) flag(donation.id);
-      if (await store.recordFinalized(donation, await blockTime(rpc, donation.blockNumber), sanctioned)) report.recorded++;
+      if (await store.recordFinalized(donation, await timeOf(donation.blockNumber), sanctioned)) report.recorded++;
     }
 
     // Rows are saved before this check on purpose. They are correct on their
@@ -170,7 +186,7 @@ export async function reconcile(
     }
     const sanctioned = await options.isSanctioned(match.from);
     if (sanctioned) flag(row.id);
-    await store.markFinalized(row.id, await blockTime(rpc, match.blockNumber), sanctioned);
+    await store.markFinalized(row.id, await timeOf(match.blockNumber), sanctioned);
     report.finalized++;
   }
 

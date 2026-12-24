@@ -24,6 +24,7 @@ export interface Receipt {
 export interface Donation {
   /** Ledger document id: chain, transaction and log position identify one credit. */
   id: string;
+  chainId: number;
   txHash: string;
   logIndex: number;
   blockNumber: number;
@@ -37,7 +38,8 @@ export interface Donation {
  *
  * Checks the emitting contract, because anyone can deploy a token that calls
  * itself USDC and emits the same event. Drops zero-value transfers: USDC lets
- * any caller emit one from any address, and address-poisoning spam does.
+ * any caller emit one from any address, and address-poisoning spam does. Drops
+ * transfers from the wallet to itself, which bring in nothing.
  */
 export function donationFromLog(
   log: TransferLog,
@@ -46,6 +48,7 @@ export function donationFromLog(
   if (log.removed || log.address.toLowerCase() !== chain.tokenAddress.toLowerCase()) return null;
   if (log.topics.length !== 3 || log.topics[0] !== TRANSFER_TOPIC) return null;
   if (log.topics[2].toLowerCase() !== `0x${padAddress(chain.recipient)}`) return null;
+  if (log.topics[1].toLowerCase() === log.topics[2].toLowerCase()) return null;
   const amount = BigInt(log.data);
   if (amount <= BigInt(0)) return null;
 
@@ -53,6 +56,7 @@ export function donationFromLog(
   const logIndex = Number(log.logIndex);
   return {
     id: `eip155-${chain.chainId}_${txHash}_${logIndex}`,
+    chainId: chain.chainId,
     txHash,
     logIndex,
     blockNumber: Number(log.blockNumber),

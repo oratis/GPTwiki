@@ -140,7 +140,7 @@ export default function UsdcDonation({ config, amount, onReceived }: Props) {
         </div>
         {messageKey && (
           <p role="alert" className={`mt-3 rounded-lg px-4 py-3 text-sm ${messageKey === 'donate.usdc.pending' || messageKey === 'donate.usdc.checkUnavailable' ? 'bg-amber-50 text-amber-900' : 'bg-red-50 text-red-700'}`}>
-            {t(messageKey)}
+            {t(messageKey, { network })}
           </p>
         )}
       </form>

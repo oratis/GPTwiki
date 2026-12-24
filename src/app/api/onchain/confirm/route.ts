@@ -26,6 +26,11 @@ export async function POST(req: NextRequest) {
     const txHash = typeof body?.txHash === 'string' ? body.txHash.trim().toLowerCase() : '';
     if (!/^0x[0-9a-f]{64}$/.test(txHash)) throw new OnchainError('INVALID_TX_HASH', 400);
 
+    // Shared by all callers: a request that skips Cloudflare can invent a new
+    // client id every time, and each one would cost an RPC call.
+    const all = checkRateLimit({ key: 'onchain-confirm', max: 120, windowSec: 60 });
+    if (!all.ok) return rateLimited(all);
+
     const receipt = await createRpc(config.rpcUrls)<Receipt | null>('eth_getTransactionReceipt', [txHash]);
     if (!receipt) return NextResponse.json({ status: 'pending' }, { status: 202 });
     if (receipt.status !== '0x1') throw new OnchainError('TRANSACTION_FAILED', 422);

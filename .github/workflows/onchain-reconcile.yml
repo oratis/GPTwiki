@@ -80,11 +80,14 @@ jobs:
         if: steps.guard.outputs.ready == 'true'
         env:
           ONCHAIN_DONATION_ADDRESS: ${{ vars.ONCHAIN_DONATION_ADDRESS }}
+          ONCHAIN_NETWORK: ${{ vars.ONCHAIN_NETWORK }}
+          ONCHAIN_SITE_LIVE: ${{ vars.ONCHAIN_SITE_LIVE }}
         run: npx tsx scripts/check-onchain-address.ts https://gptwiki.net
 
       # The remaining steps run even if the address check failed: donations sent
       # before the swap still have to be recorded.
       - name: Test the money logic before writing anything
+        id: money_tests
         if: steps.guard.outputs.ready == 'true' && !cancelled()
         run: npx tsx scripts/test-onchain.ts
 
@@ -95,8 +98,9 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_SEED_SA }}
 
+      # Ledger rows are never overwritten, so nothing is written unless the tests pass.
       - name: Reconcile
-        if: steps.guard.outputs.ready == 'true' && !cancelled()
+        if: steps.guard.outputs.ready == 'true' && steps.money_tests.outcome == 'success' && !cancelled()
         env:
           FIREBASE_PROJECT_ID: gptwiki
           ONCHAIN_NETWORK: ${{ vars.ONCHAIN_NETWORK }}

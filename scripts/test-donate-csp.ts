@@ -127,7 +127,11 @@ async function main(): Promise<void> {
       assert.match(nonceOf(csp) ?? '', /^'nonce-[A-Za-z0-9+/]{22}=='$/);
       assert.notEqual(nonceOf(csp), nonceOf(b.headers.get('content-security-policy')));
       assert.equal(a.headers.get('x-middleware-request-content-security-policy'), csp);
-      assert.equal(warnings.length, 1, 'a missing prerendered page is logged once');
+      assert.equal(warnings.length, 2, 'a missing prerendered page leaves a trace');
+      mkdirSync(path.join(built, '.next/server/app/en'), { recursive: true });
+      writeFileSync(path.join(built, '.next/server/app/en/donate.html'), html);
+      const script = parse(withDonateCsp(request('/en/donate'), 'en').headers.get('content-security-policy'))['script-src'];
+      assert.ok(script.includes(sha256('boot()')), 'a failed read is not remembered');
     } finally {
       console.warn = warn;
     }

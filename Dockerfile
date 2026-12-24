@@ -25,6 +25,11 @@ ENV NEXT_PUBLIC_GA_ID=$NEXT_PUBLIC_GA_ID
 
 RUN npm run build
 
+# src/lib/donate-csp.ts reads this file to allow the page's own scripts. Without it
+# /donate loads but nothing on it works. If the page is made dynamic on purpose,
+# its scripts use the nonce instead and this line can go.
+RUN test -f .next/standalone/.next/server/app/en/donate.html
+
 # Production image
 FROM base AS runner
 WORKDIR /app
