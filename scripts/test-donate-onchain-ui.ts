@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { onchainConfig, publicOnchainConfig } from '../src/lib/onchain/config';
 import { confirmDonation, confirmOutcome, fetchOnchainConfig, paymentUri, txHashFrom, usdcAtomic } from '../src/lib/onchain/browser';
+import { fillParams } from '../src/lib/i18n/fill';
 import translations from '../src/lib/i18n/translations';
 
 const HASH = `0x${'ab'.repeat(32)}`;
@@ -122,6 +123,15 @@ async function main(): Promise<void> {
         assert.equal(slots(strings[key]), slots(translations.en[key]), `${locale} ${key}`);
       }
     }
+  });
+
+  await test('a value used twice in one sentence is filled in both times', () => {
+    for (const [locale, strings] of Object.entries(translations)) {
+      const text = fillParams(strings['donate.usdc.pending'], { network: 'Base' });
+      assert.ok(text.split('Base').length === 3 && !text.includes('{'), `${locale}: ${text}`);
+    }
+    assert.equal(fillParams('{a} {b}', { a: '$&', b: 0 }), '$& 0');
+    assert.equal(fillParams('no values'), 'no values');
   });
 
   console.log(`\n${run - failures}/${run} passed`);

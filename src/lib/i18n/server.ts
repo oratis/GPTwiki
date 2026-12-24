@@ -1,5 +1,6 @@
 import 'server-only';
 import { locales, defaultLocale, rtlLocales, type Locale } from './locales';
+import { fillParams } from './fill';
 import translations from './translations';
 
 export { locales, defaultLocale, rtlLocales };
@@ -39,13 +40,8 @@ export function matchLocale(acceptLanguage: string | null | undefined): Locale {
  */
 export function getTranslations(locale: Locale) {
   return (key: string, params?: Record<string, string | number>): string => {
-    let text = translations[locale]?.[key] ?? translations[defaultLocale]?.[key] ?? key;
-    if (params) {
-      for (const [k, v] of Object.entries(params)) {
-        text = text.replace(`{${k}}`, String(v));
-      }
-    }
-    return text;
+    const text = translations[locale]?.[key] ?? translations[defaultLocale]?.[key] ?? key;
+    return fillParams(text, params);
   };
 }
 
