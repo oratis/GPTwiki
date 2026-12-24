@@ -5,6 +5,7 @@ import Link from '@/components/LocaleLink';
 import { useSession, signOut } from 'next-auth/react';
 import { BookOpen, MessageSquarePlus, LogIn, LogOut, User, Folder, Heart, Trophy } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
+import DonateLink from './DonateLink';
 import LanguageSwitcher from './LanguageSwitcher';
 
 export default function Header() {
@@ -49,15 +50,14 @@ export default function Header() {
             </span>
           </Link>
 
-          <Link
-            href="/donate"
+          <DonateLink
             className="hidden text-sm font-medium text-pink-600 hover:text-pink-700 transition-colors sm:block"
           >
             <span className="flex items-center gap-1">
               <Heart className="h-3.5 w-3.5" />
               {t('header.donate')}
             </span>
-          </Link>
+          </DonateLink>
 
           {/* Don't show an auth control until the session resolves —
               otherwise cached/ISR pages flash "Sign In" to logged-in users. */}

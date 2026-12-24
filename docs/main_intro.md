@@ -182,6 +182,10 @@ GPTwiki/
 | GET    | `/api/paypal/config`        | PayPal client config |
 | POST   | `/api/paypal/create-order`  | Create payment order |
 | POST   | `/api/paypal/capture-order` | Capture payment      |
+| GET    | `/api/onchain/config`       | USDC donation address and network (503 when off) |
+| POST   | `/api/onchain/confirm`      | Look up a USDC donation by transaction hash |
+
+The `/api/onchain` routes are off by default. Design and later phases: [web3-payments-plan.md](./web3-payments-plan.md).
 
 ### Admin
 

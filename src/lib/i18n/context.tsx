@@ -3,6 +3,7 @@
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
 import type { Locale } from './locales';
 import { defaultLocale, rtlLocales } from './locales';
+import { fillParams } from './fill';
 import translations from './translations';
 
 interface I18nContextType {
@@ -48,13 +49,8 @@ export function I18nProvider({ children, initialLocale }: I18nProviderProps) {
 
   const t = useCallback(
     (key: string, params?: Record<string, string | number>) => {
-      let text = translations[locale]?.[key] || translations[defaultLocale]?.[key] || key;
-      if (params) {
-        Object.entries(params).forEach(([k, v]) => {
-          text = text.replace(`{${k}}`, String(v));
-        });
-      }
-      return text;
+      const text = translations[locale]?.[key] || translations[defaultLocale]?.[key] || key;
+      return fillParams(text, params);
     },
     [locale]
   );

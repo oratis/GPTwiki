@@ -1,0 +1,112 @@
+name: onchain-reconcile
+
+# Finds USDC donations the site was never told about, and checks that the site
+# still shows the right wallet. Design: docs/web3-payments-plan.md §3.4 and §7.
+#
+# Its settings live HERE, not on Cloud Run, for two reasons. Turning the feature
+# off on the site must not stop the bookkeeping, because a published address can
+# receive money forever. And comparing the site against a copy it does not
+# control is the whole point of the address check.
+#
+#   vars.ONCHAIN_DONATION_ADDRESS   the wallet; unset = feature not launched
+#   vars.ONCHAIN_NETWORK            optional, defaults to base
+#   secrets.ONCHAIN_RPC_URL         must serve eth_getLogs and historical eth_call
+#   secrets.ONCHAIN_RPC_URL_FALLBACK   optional
+#
+# This repo is public and so are these logs. The script prints ledger ids and
+# counts only.
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Write to Firestore (unchecked = dry run)'
+        type: boolean
+        default: false
+      from_block:
+        description: 'First run only: block to start from (blank = last 24 hours)'
+        default: ''
+  schedule:
+    - cron: '23 * * * *'   # hourly
+
+permissions:
+  contents: read
+  id-token: write   # mint the OIDC token for WIF
+
+concurrency: onchain-reconcile   # one cursor, so never two runs
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # An unset address means "not launched", so the schedule skips quietly. Once
+      # it is set, anything else missing is an error on every run: from then on a
+      # green check has to mean the books were actually checked.
+      - name: Guard on configuration
+        id: guard
+        env:
+          ADDRESS: ${{ vars.ONCHAIN_DONATION_ADDRESS }}
+          RPC: ${{ secrets.ONCHAIN_RPC_URL }}
+          WIF: ${{ vars.GCP_WIF_PROVIDER }}
+        run: |
+          if [ -z "$ADDRESS" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            if [ "${{ github.event_name }}" = "schedule" ]; then
+              echo "::notice::On-chain donations are not launched (vars.ONCHAIN_DONATION_ADDRESS is unset)."
+              exit 0
+            fi
+            echo "::error::Set the repository variable ONCHAIN_DONATION_ADDRESS first."
+            exit 1
+          fi
+          if [ -z "$RPC" ] || [ -z "$WIF" ]; then
+            echo "::error::ONCHAIN_DONATION_ADDRESS is set but ONCHAIN_RPC_URL or GCP_WIF_PROVIDER is missing."
+            exit 1
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - if: steps.guard.outputs.ready == 'true'
+        uses: actions/checkout@v5
+
+      - if: steps.guard.outputs.ready == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - if: steps.guard.outputs.ready == 'true'
+        run: npm ci --ignore-scripts
+
+      - name: Check the address shown on the site
+        if: steps.guard.outputs.ready == 'true'
+        env:
+          ONCHAIN_DONATION_ADDRESS: ${{ vars.ONCHAIN_DONATION_ADDRESS }}
+          ONCHAIN_NETWORK: ${{ vars.ONCHAIN_NETWORK }}
+          ONCHAIN_SITE_LIVE: ${{ vars.ONCHAIN_SITE_LIVE }}
+        run: npx tsx scripts/check-onchain-address.ts https://gptwiki.net
+
+      # The remaining steps run even if the address check failed: donations sent
+      # before the swap still have to be recorded.
+      - name: Test the money logic before writing anything
+        id: money_tests
+        if: steps.guard.outputs.ready == 'true' && !cancelled()
+        run: npx tsx scripts/test-onchain.ts
+
+      - name: Authenticate to GCP (keyless, WIF)
+        if: steps.guard.outputs.ready == 'true' && !cancelled()
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SEED_SA }}
+
+      # Ledger rows are never overwritten, so nothing is written unless the tests pass.
+      - name: Reconcile
+        if: steps.guard.outputs.ready == 'true' && steps.money_tests.outcome == 'success' && !cancelled()
+        env:
+          FIREBASE_PROJECT_ID: gptwiki
+          ONCHAIN_NETWORK: ${{ vars.ONCHAIN_NETWORK }}
+          ONCHAIN_DONATION_ADDRESS: ${{ vars.ONCHAIN_DONATION_ADDRESS }}
+          ONCHAIN_RPC_URL: ${{ secrets.ONCHAIN_RPC_URL }}
+          ONCHAIN_RPC_URL_FALLBACK: ${{ secrets.ONCHAIN_RPC_URL_FALLBACK }}
+          APPLY: ${{ (github.event_name == 'schedule' || inputs.apply) && '--apply' || '' }}
+          FROM_BLOCK: ${{ inputs.from_block }}
+        run: npx tsx scripts/reconcile-onchain-donations.ts ${APPLY:+"--apply"} ${FROM_BLOCK:+"--from-block=$FROM_BLOCK"}

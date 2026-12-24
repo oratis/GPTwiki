@@ -30,6 +30,7 @@ Read a worked example about choosing between REST and GraphQL. The English and C
 - **OAuth Login** - Sign in with Google or GitHub
 - **Open Source** - MIT license, fully self-hostable
 - **PayPal Donations** - Support the project directly
+- **USDC Donations (optional)** - Accept USDC on Base straight to your own wallet, off by default
 
 ## Tech Stack
 
@@ -87,6 +88,10 @@ Open [http://localhost:3000](http://localhost:3000).
 | `PAYPAL_CLIENT_ID` | Optional | Runtime PayPal Client ID for donations (legacy `NEXT_PUBLIC_PAYPAL_CLIENT_ID` is supported) |
 | `PAYPAL_ENVIRONMENT` | Optional | `live` or `sandbox`; must match the credentials. Defaults to live in production, sandbox in development |
 | `PAYPAL_CLIENT_SECRET` | Optional | PayPal Client Secret |
+| `ONCHAIN_DONATION_ADDRESS` | Optional | Your public Base address for USDC donations. No default: when unset, the feature is off |
+| `ONCHAIN_RPC_URL` / `ONCHAIN_RPC_URL_FALLBACK` | Optional | Base RPC endpoints; the first is required for USDC donations |
+| `ONCHAIN_NETWORK` | Optional | `base` (default) or `base-sepolia` |
+| `ONCHAIN_BLOCKED_COUNTRIES` | Optional | Countries where USDC is hidden (blank = `CN,CU,IR,KP`; `none` = no restriction) |
 
 You only need API keys for the AI models you want to support. Users can also bring their own keys.
 
