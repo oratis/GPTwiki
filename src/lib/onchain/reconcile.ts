@@ -36,9 +36,9 @@ export interface ReconcileOptions {
   fromBlock?: number;
   /** How far back a first run looks when `fromBlock` is absent. */
   lookbackBlocks: number;
-  /** Blocks per eth_getLogs call. Halved on failure, since providers cap this differently. */
+  /** Blocks per eth_getLogs call. Halved when retries fail, since providers cap this differently. */
   pageSize: number;
-  /** Pause before retrying a failed log query. Defaults to 500 ms. */
+  /** Pause before the first retry of a failed RPC call; it doubles each time. Defaults to 2 s. */
   retryDelayMs?: number;
   /** Blocks between balance checks, which is also how often the cursor moves. */
   segmentSize: number;
@@ -66,24 +66,39 @@ export interface ReconcileReport {
 
 export class ReconcileError extends Error {}
 
+const RETRIES = 3;
+
+/** Wait out a short rate limit. Public endpoints refuse calls for seconds at a time. */
+function patient(rpc: RpcCall, delayMs: number): RpcCall {
+  return async function call<T>(method: string, params: unknown[]): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await rpc<T>(method, params);
+      } catch (error) {
+        if (attempt >= RETRIES) throw error;
+        await new Promise((resolve) => setTimeout(resolve, delayMs * 2 ** attempt));
+      }
+    }
+  };
+}
+
+/** `page.size` is shared by the whole run, so a provider's range limit is learned once. */
 async function getLogs(
-  rpc: RpcCall, filter: Record<string, unknown>, from: number, to: number,
-  { pageSize, retryDelayMs = 500 }: ReconcileOptions
+  rpc: RpcCall, filter: Record<string, unknown>, from: number, to: number, page: { size: number }
 ): Promise<TransferLog[]> {
   const logs: TransferLog[] = [];
-  let size = pageSize;
   let start = from;
   while (start <= to) {
-    const end = Math.min(to, start + size - 1);
+    const end = Math.min(to, start + page.size - 1);
     try {
       logs.push(...await rpc<TransferLog[]>('eth_getLogs', [{ ...filter, fromBlock: toHex(start), toBlock: toHex(end) }]));
       start = end + 1;
     } catch (error) {
-      if (size <= 1) throw error;
-      size = Math.max(1, Math.floor(size / 2));
-      // Providers report "range too wide" and "too many requests" with no common
-      // code, so treat it as either: ask for less, and wait before asking.
-      await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+      // Waiting did not help, so assume the range is too wide. Providers have no
+      // common code for that. Never ask for less sooner: smaller queries mean more
+      // of them, which makes a rate limit worse.
+      if (page.size <= 1) throw error;
+      page.size = Math.floor(page.size / 2);
     }
   }
   return logs;
@@ -103,10 +118,12 @@ async function blockTime(rpc: RpcCall, block: number): Promise<number> {
 
 export async function reconcile(
   config: OnchainConfig,
-  rpc: RpcCall,
+  impatientRpc: RpcCall,
   store: ReconcileStore,
   options: ReconcileOptions
 ): Promise<ReconcileReport> {
+  const rpc = patient(impatientRpc, options.retryDelayMs ?? 2_000);
+  const page = { size: options.pageSize };
   // An RPC URL for another chain would find no donations and report success.
   const chainId = Number(await rpc<string>('eth_chainId', []));
   if (chainId !== config.chainId) throw new ReconcileError(`RPC is on chain ${chainId}, expected ${config.chainId}`);
@@ -147,8 +164,8 @@ export async function reconcile(
     const from = cursor.block + 1;
     const to = Math.min(finalized, cursor.block + options.segmentSize);
     const base = { address: config.tokenAddress };
-    const incoming = await getLogs(rpc, { ...base, topics: [TRANSFER_TOPIC, null, recipientTopic] }, from, to, options);
-    const outgoing = await getLogs(rpc, { ...base, topics: [TRANSFER_TOPIC, recipientTopic] }, from, to, options);
+    const incoming = await getLogs(rpc, { ...base, topics: [TRANSFER_TOPIC, null, recipientTopic] }, from, to, page);
+    const outgoing = await getLogs(rpc, { ...base, topics: [TRANSFER_TOPIC, recipientTopic] }, from, to, page);
 
     const donations = incoming.map((log) => donationFromLog(log, config)).filter((d): d is Donation => d !== null);
     for (const donation of donations) {

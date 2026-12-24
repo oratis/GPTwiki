@@ -11,11 +11,39 @@ to `oratis/GPTwiki`.
 
 ## 1. Deploy the app  ← makes the sitemap fix live
 
-Route changes (the sitemap scale fix + long-tail hook) only take effect after a
-deploy — the repo has no auto-deploy.
+The repo has no auto-deploy. Production traffic is pinned to one named revision, so
+a new revision, including one made by changing an environment variable, gets no
+visitors until traffic is moved to it. `cloudbuild.yaml` does not move it, and
+without `_GA_ID` it also builds an image with no analytics.
+
+From a clean export of `main`, not a working folder:
 
 ```bash
-gcloud builds submit --config cloudbuild.yaml
+SHA=$(git rev-parse --short=12 origin/main)
+IMAGE=us-central1-docker.pkg.dev/gptwiki/gptwiki/gptwiki:release-$SHA
+mkdir ../gptwiki-release && git archive "$SHA" | tar -x -C ../gptwiki-release && cd ../gptwiki-release
+
+cat > release.yaml <<EOF
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ['build', '--build-arg', 'NEXT_PUBLIC_GA_ID=G-G6DSDW9X5D', '-t', '$IMAGE', '.']
+images: ['$IMAGE']
+timeout: 1200s
+EOF
+gcloud builds submit . --project=gptwiki --config=release.yaml
+
+# A copy with no visitors, at its own URL. It keeps every setting of the live one.
+gcloud run deploy gptwiki --project=gptwiki --region=us-central1 --image="$IMAGE" \
+  --no-traffic --tag=candidate --revision-suffix="release-$SHA"
+```
+
+Check the candidate URL, then send visitors to it. To roll back, run the first
+command again with the previous revision's name.
+
+```bash
+gcloud run services update-traffic gptwiki --project=gptwiki --region=us-central1 \
+  --to-revisions="gptwiki-release-$SHA=100"
+gcloud run services update-traffic gptwiki --project=gptwiki --region=us-central1 --remove-tags=candidate
 ```
 
 Verify:
@@ -215,8 +243,8 @@ address check fails instead of reporting "switched off".
 4. Run it once more with `apply` ticked. This stores the starting balance and records
    the test transfer from step 1 as a donation. Set that row's `status` to `excluded`
    by hand. Do not delete it: anyone who submits its hash would bring it back.
-5. Set `ONCHAIN_DONATION_ADDRESS` and `ONCHAIN_RPC_URL` on Cloud Run. The option
-   appears on `/donate` without a rebuild. `ONCHAIN_BLOCKED_COUNTRIES` is best left
+5. Set `ONCHAIN_DONATION_ADDRESS` and `ONCHAIN_RPC_URL` on Cloud Run, then move
+   traffic to the new revision as in section 1. No rebuild is needed. `ONCHAIN_BLOCKED_COUNTRIES` is best left
    unset; it contains commas, which `gcloud --update-env-vars` also uses to separate
    variables, and a list it cannot read hides the option everywhere.
 6. Tell the hourly check that USDC is now supposed to be on. From then on it also
@@ -227,8 +255,9 @@ address check fails instead of reporting "switched off".
    ```
 
    Then check from an allowed country that the right address is shown, and from a
-   blocked one that the option is absent. Confirm that Cloudflare Bot Fight Mode
-   does not challenge the workflow's address check.
+   blocked one that the option is absent. Cloudflare refuses the workflow's address
+   check, so the check falls back to Cloud Run's own URL. If `ORIGIN_AUTH_SECRET` is
+   ever set, that URL refuses it too, and the workflow needs the secret.
 7. Open `/en/donate` with the browser console showing. There should be no
    Content-Security-Policy errors, and a PayPal payment should still go through.
    The policy also covers scripts that Cloudflare adds at the edge, which cannot
@@ -237,8 +266,8 @@ address check fails instead of reporting "switched off".
 Never add a Cloudflare rule that caches `/donate` HTML. The page's security policy
 carries a one-time value, and a cached copy would reuse it.
 
-To switch it off, clear `ONCHAIN_DONATION_ADDRESS` **on Cloud Run only** and delete
-the GitHub variable `ONCHAIN_SITE_LIVE`. Leave the GitHub address set: a published
+To switch it off, clear `ONCHAIN_DONATION_ADDRESS` **on Cloud Run only**, move traffic
+to the new revision, and delete the GitHub variable `ONCHAIN_SITE_LIVE`. Leave the GitHub address set: a published
 address can still receive money.
 
 To change the wallet, change Cloud Run first. The address check fails until GitHub
@@ -253,7 +282,8 @@ When `onchain-reconcile` fails:
 | `THE SITE IS SHOWING A DIFFERENT DONATION ADDRESS` | Clear the address on Cloud Run at once, then find out who changed it |
 | `should be offering USDC but says it is unavailable` | The address or RPC URL was cleared, or the blocked countries now include the US, where GitHub runs. Find out who changed it |
 | `The site is taking donations on …` | Cloud Run has the wrong `ONCHAIN_NETWORK`. Clear the address there, then correct it |
-| `Could not verify the address` | The site was down or Cloudflare blocked the check. Unverified, not safe |
+| `Could not verify the address` | The site was down, or both Cloudflare and Cloud Run refused the check. Unverified, not safe |
+| `RPC_UNAVAILABLE` | The provider refused calls for minutes. Finished ranges are saved and the next run continues. If it repeats, get an RPC URL with a key |
 | `Balance mismatch` | The RPC dropped logs. The next run rescans; if it repeats, change provider |
 | `needs compliance review` | The sender is on the OFAC list. Do not move or refund the funds; get legal advice |
 | `is not in finalized blocks` | A donor was thanked for a payment that later disappeared. Check the hash on a block explorer |

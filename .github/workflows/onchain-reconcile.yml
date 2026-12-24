@@ -82,7 +82,7 @@ jobs:
           ONCHAIN_DONATION_ADDRESS: ${{ vars.ONCHAIN_DONATION_ADDRESS }}
           ONCHAIN_NETWORK: ${{ vars.ONCHAIN_NETWORK }}
           ONCHAIN_SITE_LIVE: ${{ vars.ONCHAIN_SITE_LIVE }}
-        run: npx tsx scripts/check-onchain-address.ts https://gptwiki.net
+        run: npx tsx scripts/check-onchain-address.ts https://gptwiki.net https://gptwiki-coo5zea2na-uc.a.run.app
 
       # The remaining steps run even if the address check failed: donations sent
       # before the swap still have to be recorded.
