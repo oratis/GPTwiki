@@ -309,6 +309,23 @@ async function main(): Promise<void> {
     assert.equal(state.rows.size, 1);
   });
 
+  await test('a short rate limit is waited out, without asking for smaller ranges', async () => {
+    const chain = fakeChain([log({ blockNumber: toHex(150) })], { finalized: 300 });
+    const { store, state } = fakeStore({ block: 100, balance: '0' });
+    const refusals = new Map<string, number>();
+    const limited = (async (method: string, params: unknown[]) => {
+      const key = method + JSON.stringify(params);
+      refusals.set(key, (refusals.get(key) ?? 0) + 1);
+      if (refusals.get(key)! <= 2) throw new Error('too many requests');
+      return chain.rpc(method, params);
+    }) as RpcCall;
+    assert.equal((await reconcile(CONFIG, limited, store, OPTIONS)).recorded, 1);
+    assert.equal(state.cursor?.block, 300);
+    const widths = chain.calls.filter((c) => c.method === 'eth_getLogs').map((c) => c.params[0] as { fromBlock: string; toBlock: string })
+      .map((f) => Number(f.toBlock) - Number(f.fromBlock) + 1);
+    assert.deepEqual([...new Set(widths)], [50]);
+  });
+
   await test('moving money out of the wallet is not mistaken for missing logs', async () => {
     const { rpc } = fakeChain([
       log({ blockNumber: toHex(150) }),

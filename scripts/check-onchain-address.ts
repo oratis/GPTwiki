@@ -10,20 +10,33 @@
  * it, "switched off" passes. With it, that answer fails: whoever swaps the
  * address could also hide the option from this checker's country.
  *
- * Usage: ONCHAIN_DONATION_ADDRESS=0x… npx tsx scripts/check-onchain-address.ts https://gptwiki.net
+ * Cloudflare turns GitHub's runners away with a 403. The check then asks the
+ * second URL, Cloud Run itself, where the address is set. That still catches a
+ * changed setting, but not a swap made at Cloudflare.
+ *
+ * Usage: ONCHAIN_DONATION_ADDRESS=0x… npx tsx scripts/check-onchain-address.ts https://gptwiki.net [https://origin.example]
  */
+function ask(site: string, headers: Record<string, string> = {}): Promise<Response> {
+  return fetch(new URL('/api/onchain/config', site), {
+    headers: { 'User-Agent': 'gptwiki-address-check', ...headers },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(20_000),
+  });
+}
+
 async function main(): Promise<void> {
-  const site = process.argv[2];
+  const [site, origin] = process.argv.slice(2);
   const expected = process.env.ONCHAIN_DONATION_ADDRESS?.trim().toLowerCase();
   const expectedNetwork = process.env.ONCHAIN_NETWORK?.trim() || 'base';
   const live = process.env.ONCHAIN_SITE_LIVE?.trim() === 'true';
   if (!site || !expected) throw new Error('Needs a site URL and ONCHAIN_DONATION_ADDRESS');
 
-  const response = await fetch(new URL('/api/onchain/config', site), {
-    headers: { 'User-Agent': 'gptwiki-address-check' },
-    cache: 'no-store',
-    signal: AbortSignal.timeout(20_000),
-  });
+  let response = await ask(site);
+  if (response.status === 403 && origin) {
+    console.log('▸ Cloudflare refused this check, so it asks Cloud Run directly');
+    // Cloudflare normally adds the country, and without one the option is hidden.
+    response = await ask(origin, { 'CF-IPCountry': 'US' });
+  }
   const body = await response.json().catch(() => null);
   // Only this exact answer means "off". Anything else that is not a 200, such as
   // an outage page or a Cloudflare challenge, leaves the question unanswered, and
